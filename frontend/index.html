@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TruthLens — Fake News Detector</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,400;0,500;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ════════════════════════════════════════════════════════
+       DESIGN SYSTEM — TOKENS & RESETS
+    ════════════════════════════════════════════════════════ */
+    :root {
+      --bg:        #0b0c0f;
+      --surface:   #111318;
+      --border:    #1e2028;
+      --border-hi: #2e3040;
+
+      --text:      #e8eaf0;
+      --text-dim:  #6b7080;
+      --text-mid:  #9ba3b5;
+
+      --fake:      #ff4d6d;
+      --fake-bg:   rgba(255, 77, 109, 0.08);
+      --fake-glow: rgba(255, 77, 109, 0.25);
+
+      --real:      #00e5a0;
+      --real-bg:   rgba(0, 229, 160, 0.08);
+      --real-glow: rgba(0, 229, 160, 0.25);
+
+      --mislabel:  #ffaa00;
+      --mis-bg:    rgba(255, 170, 0, 0.08);
+      --mis-glow:  rgba(255, 170, 0, 0.25);
+
+      --accent:    #7c6ff7;
+      --accent-hi: #a89fff;
+
+      --radius:    12px;
+      --mono:      'DM Mono', monospace;
+      --sans:      'DM Sans', sans-serif;
+      --display:   'Syne', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: hidden;
+    }
+
+    /* Subtle grain overlay for depth */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.6;
+    }
+
+    /* Ambient background glow */
+    body::after {
+      content: '';
+      position: fixed;
+      top: -20%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 800px;
+      height: 500px;
+      background: radial-gradient(ellipse at center, rgba(124,111,247,0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ════════════════════════════════════════════════════════
+       LAYOUT
+    ════════════════════════════════════════════════════════ */
+    .wrapper {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 780px;
+      padding: 0 24px 80px;
+    }
+
+    /* ════════════════════════════════════════════════════════
+       HEADER
+    ════════════════════════════════════════════════════════ */
+    header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 72px 0 48px;
+      text-align: center;
+      animation: fadeUp 0.7s ease both;
+    }
+
+    .logo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border-hi);
+      border-radius: 999px;
+      padding: 6px 14px 6px 10px;
+      margin-bottom: 28px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--accent-hi);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .logo-badge::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--real);
+      box-shadow: 0 0 8px var(--real);
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    h1 {
+      font-family: var(--display);
+      font-size: clamp(42px, 8vw, 68px);
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #fff 0%, var(--text-mid) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+
+    .tagline {
+      font-size: 15px;
+      color: var(--text-dim);
+      font-weight: 300;
+      letter-spacing: 0.02em;
+      margin-top: 16px;
+      max-width: 420px;
+      line-height: 1.6;
+    }
+
+    /* ════════════════════════════════════════════════════════
+       MAIN CARD
+    ════════════════════════════════════════════════════════ */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px;
+      animation: fadeUp 0.7s 0.1s ease both;
+    }
+
+    .card-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 10px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 160px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 15px;
+      font-weight: 300;
+      line-height: 1.7;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      appearance: none;
+    }
+
+    textarea::placeholder { color: var(--text-dim); }
+
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(124, 111, 247, 0.12);
+    }
+
+    .char-counter {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      text-align: right;
+      margin-top: 8px;
+      transition: color 0.2s;
+    }
+
+    .char-counter.warn { color: var(--mislabel); }
+
+    /* ── Button row ── */
+    .actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 20px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      cursor: pointer;
+      font-family: var(--display);
+      font-weight: 700;
+      border: none;
+      border-radius: var(--radius);
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      flex: 1;
+      min-width: 180px;
+      padding: 14px 24px;
+      font-size: 15px;
+      letter-spacing: 0.02em;
+      background: linear-gradient(135deg, var(--accent), #5a54d4);
+      color: #fff;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-primary::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.15), transparent);
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    .btn-primary:hover::before { opacity: 1; }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(124,111,247,0.35); }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .btn-ghost {
+      padding: 14px 18px;
+      font-size: 13px;
+      background: transparent;
+      border: 1px solid var(--border-hi);
+      color: var(--text-mid);
+    }
+
+    .btn-ghost:hover {
+      background: var(--border);
+      border-color: var(--border-hi);
+      color: var(--text);
+    }
+
+    /* Spinner inside button */
+    .spinner {
+      display: none;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+
+    .loading .spinner { display: inline-block; }
+    .loading .btn-text { opacity: 0.7; }
+
+    /* ── Quick sample chips ── */
+    .samples {
+      margin-top: 20px;
+    }
+
+    .samples-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 10px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-family: var(--sans);
+      font-weight: 400;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+      max-width: 260px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chip.fake-chip {
+      background: var(--fake-bg);
+      color: var(--fake);
+      border-color: rgba(255,77,109,0.2);
+    }
+
+    .chip.real-chip {
+      background: var(--real-bg);
+      color: var(--real);
+      border-color: rgba(0,229,160,0.2);
+    }
+
+    .chip.fake-chip:hover { background: rgba(255,77,109,0.15); }
+    .chip.real-chip:hover { background: rgba(0,229,160,0.15); }
+
+
+    /* ════════════════════════════════════════════════════════
+       RESULT PANEL
+    ════════════════════════════════════════════════════════ */
+    #result-panel {
+      display: none;
+      margin-top: 24px;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    .result-card {
+      border-radius: 20px;
+      padding: 28px 32px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .result-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0.06;
+      background: inherit;
+    }
+
+    .result-card.FAKE {
+      background: var(--fake-bg);
+      border: 1px solid var(--fake);
+      box-shadow: 0 0 40px var(--fake-glow);
+    }
+
+    .result-card.REAL {
+      background: var(--real-bg);
+      border: 1px solid var(--real);
+      box-shadow: 0 0 40px var(--real-glow);
+    }
+
+    .result-card.MISLEADING {
+      background: var(--mis-bg);
+      border: 1px solid var(--mislabel);
+      box-shadow: 0 0 40px var(--mis-glow);
+    }
+
+    .result-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .verdict-icon {
+      font-size: 40px;
+      line-height: 1;
+    }
+
+    .verdict-label {
+      font-family: var(--display);
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+
+    .FAKE .verdict-label  { color: var(--fake); }
+    .REAL .verdict-label  { color: var(--real); }
+    .MISLEADING .verdict-label { color: var(--mislabel); }
+
+    .confidence-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .confidence-bar-wrap {
+      flex: 1;
+      height: 6px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .confidence-bar {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .FAKE .confidence-bar  { background: var(--fake); }
+    .REAL .confidence-bar  { background: var(--real); }
+    .MISLEADING .confidence-bar { background: var(--mislabel); }
+
+    .confidence-pct {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 500;
+      min-width: 48px;
+      text-align: right;
+      color: var(--text);
+    }
+
+    .confidence-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+
+    /* ── Probability breakdown ── */
+    .prob-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .prob-item {
+      background: rgba(0,0,0,0.25);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .prob-item .p-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .prob-item[data-label="FAKE"] .p-label  { color: var(--fake); }
+    .prob-item[data-label="REAL"] .p-label  { color: var(--real); }
+    .prob-item[data-label="MISLEADING"] .p-label { color: var(--mislabel); }
+
+    .prob-item .p-val {
+      font-family: var(--display);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* ── Explanation ── */
+    .explanation {
+      background: rgba(0,0,0,0.2);
+      border-left: 3px solid var(--border-hi);
+      border-radius: 0 8px 8px 0;
+      padding: 14px 16px;
+      font-size: 14px;
+      color: var(--text-mid);
+      line-height: 1.65;
+      margin-bottom: 16px;
+    }
+
+    /* ── Feature tags ── */
+    .features-section {
+      margin-top: 16px;
+    }
+
+    .features-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 10px;
+    }
+
+    .feature-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .f-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border-hi);
+      color: var(--text-mid);
+    }
+
+    .f-tag.warn {
+      background: rgba(255,170,0,0.08);
+      border-color: rgba(255,170,0,0.3);
+      color: var(--mislabel);
+    }
+
+    /* ── Timing ── */
+    .timing {
+      margin-top: 16px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      text-align: right;
+    }
+
+    /* ════════════════════════════════════════════════════════
+       ERROR STATE
+    ════════════════════════════════════════════════════════ */
+    .error-card {
+      background: rgba(255,77,109,0.06);
+      border: 1px solid rgba(255,77,109,0.3);
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: 14px;
+      color: var(--fake);
+    }
+
+    .error-card .err-icon { font-size: 18px; flex-shrink: 0; }
+
+    /* ════════════════════════════════════════════════════════
+       FOOTER
+    ════════════════════════════════════════════════════════ */
+    footer {
+      margin-top: 48px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-dim);
+      animation: fadeUp 0.7s 0.3s ease both;
+    }
+
+    footer a {
+      color: var(--accent-hi);
+      text-decoration: none;
+    }
+
+    footer a:hover { text-decoration: underline; }
+
+    .footer-links {
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      margin-bottom: 12px;
+      font-family: var(--mono);
+      letter-spacing: 0.06em;
+      font-size: 11px;
+    }
+
+    /* ════════════════════════════════════════════════════════
+       ANIMATIONS
+    ════════════════════════════════════════════════════════ */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.4; }
+    }
+
+    /* ════════════════════════════════════════════════════════
+       RESPONSIVE
+    ════════════════════════════════════════════════════════ */
+    @media (max-width: 520px) {
+      .card { padding: 20px; }
+      .prob-grid { grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+      .prob-item { padding: 8px 6px; }
+      .prob-item .p-val { font-size: 18px; }
+      h1 { font-size: 38px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+
+    <!-- ── HEADER ── -->
+    <header>
+      <div class="logo-badge">AI-Powered Detector · v1.0</div>
+      <h1>TruthLens</h1>
+      <p class="tagline">Paste a news headline or article. Our NLP model classifies it as real, fake, or misleading in seconds.</p>
+    </header>
+
+    <!-- ── INPUT CARD ── -->
+    <div class="card">
+      <div class="card-label">Enter news text</div>
+
+      <textarea
+        id="news-input"
+        placeholder="Paste a headline or article here…&#10;e.g. 'Scientists discover new treatment for Alzheimer's disease'"
+        maxlength="10000"
+        autofocus
+      ></textarea>
+
+      <div class="char-counter" id="char-counter">0 / 10,000</div>
+
+      <div class="actions">
+        <button class="btn-primary" id="analyze-btn" onclick="analyzeText()">
+          <span class="spinner" id="spinner"></span>
+          <span class="btn-text" id="btn-text">Analyze Text</span>
+        </button>
+        <button class="btn-ghost" onclick="clearAll()">Clear</button>
+      </div>
+
+      <!-- Quick test samples -->
+      <div class="samples">
+        <div class="samples-label">Try a sample</div>
+        <div class="chips">
+          <span class="chip fake-chip" onclick="fillSample(this)">BREAKING: Obama admits he was born in Kenya in secret tape</span>
+          <span class="chip real-chip" onclick="fillSample(this)">NASA's James Webb telescope captures new images of early universe galaxies</span>
+          <span class="chip fake-chip" onclick="fillSample(this)">SHOCKING: 5G towers proven to spread COVID-19 — share before deleted!!!</span>
+          <span class="chip real-chip" onclick="fillSample(this)">Federal Reserve raises interest rates by 25 basis points to curb inflation</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── RESULT PANEL ── -->
+    <div id="result-panel">
+      <!-- Populated by JavaScript -->
+    </div>
+
+    <!-- ── FOOTER ── -->
+    <footer>
+      <div class="footer-links">
+        <a href="http://localhost:8000/docs" target="_blank">API Docs</a>
+        <a href="http://localhost:8000/health" target="_blank">Health Check</a>
+        <a href="https://github.com" target="_blank">Source Code</a>
+      </div>
+      <p>TruthLens · Built with FastAPI + TF-IDF + Logistic Regression · For educational purposes</p>
+    </footer>
+
+  </div><!-- /wrapper -->
+
+  <!-- ══════════════════════════════════════════════════════
+       JAVASCRIPT
+  ══════════════════════════════════════════════════════ -->
+  <script>
+    // ── CONFIG ──────────────────────────────────────────────
+    const API_BASE = "http://localhost:8000";  // ← Change in production
+
+    // ── DOM REFS ────────────────────────────────────────────
+    const input     = document.getElementById("news-input");
+    const counter   = document.getElementById("char-counter");
+    const analyzeBtn = document.getElementById("analyze-btn");
+    const btnText   = document.getElementById("btn-text");
+    const spinner   = document.getElementById("spinner");
+    const resultPanel = document.getElementById("result-panel");
+
+    // ── CHARACTER COUNTER ───────────────────────────────────
+    input.addEventListener("input", () => {
+      const len = input.value.length;
+      counter.textContent = `${len.toLocaleString()} / 10,000`;
+      counter.classList.toggle("warn", len > 8000);
+    });
+
+    // ── SAMPLE CHIPS ────────────────────────────────────────
+    function fillSample(chip) {
+      input.value = chip.textContent.trim();
+      counter.textContent = `${input.value.length} / 10,000`;
+      resultPanel.style.display = "none";
+      input.focus();
+    }
+
+    // ── CLEAR ────────────────────────────────────────────────
+    function clearAll() {
+      input.value = "";
+      counter.textContent = "0 / 10,000";
+      counter.classList.remove("warn");
+      resultPanel.style.display = "none";
+    }
+
+    // ── SET LOADING STATE ───────────────────────────────────
+    function setLoading(loading) {
+      analyzeBtn.disabled = loading;
+      analyzeBtn.classList.toggle("loading", loading);
+      btnText.textContent = loading ? "Analyzing…" : "Analyze Text";
+    }
+
+    // ── LABEL CONFIG ─────────────────────────────────────────
+    const LABEL_CONFIG = {
+      FAKE:       { icon: "🚨", color: "var(--fake)" },
+      REAL:       { icon: "✅", color: "var(--real)" },
+      MISLEADING: { icon: "⚠️", color: "var(--mislabel)" },
+    };
+
+    // ── FORMAT FEATURES ──────────────────────────────────────
+    function renderFeatureTags(features) {
+      if (!features) return "";
+      const tags = [];
+
+      const checks = [
+        { key: "exclamation_count", label: (v) => `${v} exclamation${v !== 1 ? "s" : ""}`, warn: (v) => v >= 2 },
+        { key: "caps_words",        label: (v) => `${v} ALL-CAPS word${v !== 1 ? "s" : ""}`, warn: (v) => v >= 3 },
+        { key: "trigger_count",     label: (v) => `${v} trigger word${v !== 1 ? "s" : ""}`, warn: (v) => v >= 1 },
+        { key: "word_count",        label: (v) => `${v} words`, warn: () => false },
+        { key: "caps_ratio",        label: (v) => `${(v * 100).toFixed(0)}% caps`, warn: (v) => v > 0.3 },
+      ];
+
+      checks.forEach(({ key, label, warn }) => {
+        const v = features[key];
+        if (v === undefined || v === null) return;
+        tags.push(`<span class="f-tag ${warn(v) ? "warn" : ""}">${label(v)}</span>`);
+      });
+
+      return tags.join("");
+    }
+
+    // ── RENDER RESULT ────────────────────────────────────────
+    function renderResult(data) {
+      const cfg = LABEL_CONFIG[data.label] || { icon: "❓", color: "var(--text-mid)" };
+      const pct = Math.round((data.confidence || 0) * 100);
+      const probs = data.probabilities || {};
+
+      // Build probability grid
+      const probHTML = ["FAKE", "REAL", "MISLEADING"].map(lbl => {
+        const p = probs[lbl] !== undefined ? Math.round(probs[lbl] * 100) : "—";
+        return `
+          <div class="prob-item" data-label="${lbl}">
+            <div class="p-label">${lbl}</div>
+            <div class="p-val">${p}${p !== "—" ? "%" : ""}</div>
+          </div>`;
+      }).join("");
+
+      const featureTags = renderFeatureTags(data.features);
+
+      resultPanel.innerHTML = `
+        <div class="result-card ${data.label}">
+          <div class="result-header">
+            <div class="verdict-icon">${cfg.icon}</div>
+            <div>
+              <div class="verdict-label">${data.label}</div>
+              <div class="confidence-tag">${data.confidence_label || ""} Confidence</div>
+            </div>
+          </div>
+
+          <div class="confidence-row">
+            <div class="confidence-bar-wrap">
+              <div class="confidence-bar" id="conf-bar" style="width: 0%"></div>
+            </div>
+            <div class="confidence-pct">${pct}%</div>
+          </div>
+
+          <div class="prob-grid">${probHTML}</div>
+
+          ${data.explanation ? `<div class="explanation">${data.explanation}</div>` : ""}
+
+          ${featureTags ? `
+            <div class="features-section">
+              <div class="features-title">Text Signals Detected</div>
+              <div class="feature-tags">${featureTags}</div>
+            </div>` : ""}
+
+          ${data.processing_time_ms !== undefined
+            ? `<div class="timing">Processed in ${data.processing_time_ms}ms</div>`
+            : ""}
+        </div>`;
+
+      resultPanel.style.display = "block";
+
+      // Animate confidence bar after a tiny delay (allows DOM paint)
+      setTimeout(() => {
+        const bar = document.getElementById("conf-bar");
+        if (bar) bar.style.width = `${pct}%`;
+      }, 50);
+    }
+
+    // ── RENDER ERROR ─────────────────────────────────────────
+    function renderError(message) {
+      resultPanel.innerHTML = `
+        <div class="error-card">
+          <span class="err-icon">⚠️</span>
+          <span>${message}</span>
+        </div>`;
+      resultPanel.style.display = "block";
+    }
+
+    // ── MAIN ANALYZE FUNCTION ────────────────────────────────
+    async function analyzeText() {
+      const text = input.value.trim();
+
+      // Client-side validation
+      if (!text) {
+        renderError("Please enter some text to analyze.");
+        return;
+      }
+      if (text.length < 10) {
+        renderError("Text is too short. Please enter at least a full headline.");
+        return;
+      }
+
+      setLoading(true);
+      resultPanel.style.display = "none";
+
+      try {
+        const response = await fetch(`${API_BASE}/predict`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          // HTTP error (4xx, 5xx)
+          const detail = data.detail || data.error || `HTTP ${response.status} error`;
+          renderError(detail);
+          return;
+        }
+
+        if (!data.success || data.error) {
+          renderError(data.error || "The model returned an unexpected error.");
+          return;
+        }
+
+        renderResult(data);
+
+      } catch (err) {
+        if (err instanceof TypeError && err.message.includes("fetch")) {
+          renderError(
+            "Cannot connect to the API. Make sure the backend is running:<br>" +
+            "<code style='font-family:monospace;font-size:12px'>uvicorn app.main:app --reload</code>"
+          );
+        } else {
+          renderError(`Unexpected error: ${err.message}`);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // ── KEYBOARD SHORTCUT: Ctrl+Enter / Cmd+Enter ──────────
+    input.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        analyzeText();
+      }
+    });
+  </script>
+</body>
+</html>
