@@ -10,7 +10,6 @@ I built this project to explore how NLP and machine learning can be used to tack
 
 Paste any news headline → click Analyze → get instant result with confidence score and explanation.
 
-![Demo](frontend/demo.png)
 
 ---
 
